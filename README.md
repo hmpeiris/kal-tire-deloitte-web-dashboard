@@ -9,9 +9,11 @@ board, Velocity, Work items) and the same sidebar filters, and computes metrics 
 
 - **One shared ADO PAT, kept on the server.** API routes (`app/api/*`) call Azure DevOps with the
   PAT from environment variables. The PAT is never sent to the browser. Nothing is written to ADO.
-- **One shared access password.** Every page and API route requires sign-in (`proxy.ts`, re-checked
-  in each API route). Sessions are signed HTTP-only cookies valid for 7 days. Changing
-  `DASHBOARD_PASSWORD` or `AUTH_SECRET` signs everyone out.
+- **One shared access password.** The page shows its own sign-in form, and every API route requires a
+  valid session (checked in `proxy.ts` and again in each route). A session is a signed token valid for
+  7 days. It's set as an HTTP-only cookie and also kept by the page in `sessionStorage` and sent as an
+  `Authorization: Bearer` header, so sign-in still works in sandboxed or cookie-blocking iframes.
+  Changing `DASHBOARD_PASSWORD` or `AUTH_SECRET` signs everyone out.
 - **Caching.** Each warm serverless instance caches ADO responses in memory: sprints for 15 minutes,
   current work items for 5 minutes, and past daily snapshots for a day. **Refresh data** reloads
   anything cached before the click.
@@ -44,16 +46,22 @@ board, Velocity, Work items) and the same sidebar filters, and computes metrics 
 1. Deploy to Vercel first. ADO is served over HTTPS, so it can't embed `http://localhost`.
 2. On the ADO dashboard, choose **Edit** → **Add Widget** → **Embedded Webpage**, set the URL to your
    Vercel production URL (e.g. `https://your-app.vercel.app`), and make the widget as large as possible.
-3. Viewers sign in once inside the widget with the dashboard password and stay signed in for 7 days.
+3. Viewers sign in once inside the widget with the dashboard password and stay signed in for 7 days
+   while the cookie is allowed. If the browser blocks third-party cookies, they sign in again each
+   time the ADO tab is opened.
 
 Notes:
 
 - Framing is only allowed from the sites in `FRAME_ANCESTORS` (sent as a CSP `frame-ancestors` header).
+- The ADO widget sandboxes its iframe and blocks regular form posts, so sign-in uses `fetch` instead.
 - In production, the session cookie is `SameSite=None; Secure; Partitioned`, so it works inside the
   iframe. Partitioning means signing in inside ADO and signing in on the Vercel URL directly are
   separate.
 - Don't turn on Vercel **Deployment Protection** for the URL you embed. Its sign-in page can't load
-  inside an iframe, so the widget would stay blank.
+  inside an iframe, so the widget would stay blank or show "did not load within allowed time".
+  Vercel protects deployment-specific URLs (`<project>-<hash>-<team>.vercel.app`) by default, so
+  embed the production domain (`<project>.vercel.app`). It always points to the latest production
+  deployment.
 - If the widget still shows "If the site doesn't load properly…", open the URL directly to confirm the
   deployment works, and check that the ADO organization's URL is covered by `FRAME_ANCESTORS`.
 

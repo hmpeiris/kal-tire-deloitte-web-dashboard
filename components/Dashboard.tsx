@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { BoardTab, ChartsTab, ItemsTab, OverviewTab, PeopleTab, VelocityTab, type TabContext } from "./tabs";
+import LoginForm from "./LoginForm";
 import { MultiSelect, Notice, Select, Spinner } from "./ui";
-import { apiUrl, useApi } from "@/lib/client";
+import { apiUrl, onUnauthorized, signOut, useApi } from "@/lib/client";
 import { active, applyFilters, defaultSprint, formatDay, iterationLabel, iterationsUnder, localDay } from "@/lib/metrics";
 import { NOT_SET, type ItemsResponse, type IterationsResponse } from "@/lib/types";
 
@@ -22,6 +23,14 @@ const sortText = (values: Iterable<string>) => [...new Set(values)].sort((a, b) 
 const keep = (values: string[], allowed: string[]) => values.filter((v) => allowed.includes(v));
 
 export default function Dashboard() {
+  const [needsLogin, setNeedsLogin] = useState(false);
+  useEffect(() => onUnauthorized(() => setNeedsLogin(true)), []);
+  return needsLogin
+    ? <LoginForm onSignedIn={() => setNeedsLogin(false)} />
+    : <SignedInDashboard onSignOut={() => void signOut().then(() => setNeedsLogin(true))} />;
+}
+
+function SignedInDashboard({ onSignOut }: { onSignOut: () => void }) {
   const [refresh, setRefresh] = useState(0);
   const [sprintRoot, setSprintRoot] = useState<string | null>(null);
   const [sprintPath, setSprintPath] = useState<string | null>(null);
@@ -98,9 +107,12 @@ export default function Dashboard() {
         <h2>Filters</h2>
         <MultiSelect
           label="Functional area" options={options.functionalAreas} value={scope.functionalAreas} onChange={setFunctionalAreas}
-          disabled={!hasFunctionalArea} placeholder={hasFunctionalArea ? "All" : "Field not found in ADO"}
+          disabled={!hasFunctionalArea}
+          placeholder={hasFunctionalArea ? "All" : meta.data ? "Field not found in ADO" : "Loading…"}
           help={hasFunctionalArea ? `ADO field: ${meta.data?.functionalAreaField}`
-            : "No 'Functional Area' work item field was found. Set ADO_FUNCTIONAL_AREA_FIELD to its reference name."}
+            : !meta.data ? undefined
+            : `No work item field named ${(meta.data?.functionalAreaNames ?? []).map((n) => `'${n}'`).join(" or ")} was found. `
+              + "Set ADO_FUNCTIONAL_AREA_FIELD to its display or reference name (e.g. Custom.FunctionalArea)."}
         />
         <MultiSelect label="People" options={options.people} value={scope.people} onChange={setPeople} />
         <MultiSelect label="Work item types" options={options.types} value={scope.types} onChange={setTypes} />
@@ -113,9 +125,7 @@ export default function Dashboard() {
           <button type="button" className="button" onClick={() => setRefresh(Date.now())} title="Reload data from ADO">
             Refresh data
           </button>
-          <form method="post" action="/api/logout">
-            <button type="submit" className="button secondary">Sign out</button>
-          </form>
+          <button type="button" className="button secondary" onClick={onSignOut}>Sign out</button>
         </div>
       </aside>
 

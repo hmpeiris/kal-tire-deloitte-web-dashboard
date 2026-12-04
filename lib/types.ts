@@ -55,6 +55,8 @@ export interface IterationsResponse {
   folders: string[];
   sprintRoot: string;
   functionalAreaField: string | null;
+  /** Names searched for the functional area field, shown when it is not found. */
+  functionalAreaNames: string[];
   defaultFunctionalAreas: string[];
   projectUrl: string;
 }

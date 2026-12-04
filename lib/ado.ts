@@ -1,6 +1,7 @@
 import "server-only";
 
 import { TtlCache } from "./cache";
+import { findField, functionalAreaNames, type FieldDefinition } from "./fields";
 import { iterationFolders, toWorkItem } from "./metrics";
 import type { ItemsResponse, Iteration, IterationsResponse, StateCategories } from "./types";
 
@@ -89,28 +90,21 @@ async function request<T = Record<string, unknown>>(
   }
 }
 
-interface FieldDefinition { referenceName: string; name: string }
-
-/** Match a field by reference name or display name, ignoring case and spaces. */
-export function findField(fields: FieldDefinition[], wanted: string): string | null {
-  const key = (value: string) => value.replace(/\s+/g, "").toLocaleLowerCase();
-  return fields.find((field) => [field.referenceName, field.name].some((v) => key(v ?? "") === key(wanted)))
-    ?.referenceName ?? null;
-}
-
 const fieldsCache = new TtlCache<{ available: string[]; functionalArea: string | null }>(3_600_000);
 const statesCache = new TtlCache<[string, string][]>(3_600_000);
 const iterationsCache = new TtlCache<IterationsResponse>(900_000);
 const itemsCache = new TtlCache<ItemsResponse>(300_000, 100);
 const snapshotCache = new TtlCache<ItemsResponse>(86_400_000, 1000);
 
-function fields() {
+function fields(notBefore = 0) {
   return fieldsCache.get("fields", async () => {
     const { value } = await request<{ value: FieldDefinition[] }>("GET", "/fields");
     const known = new Set(value.map((field) => field.referenceName));
-    const functionalArea = findField(value, process.env.ADO_FUNCTIONAL_AREA_FIELD || "Functional Area");
+    const names = functionalAreaNames();
+    const functionalArea = names.map((name) => findField(value, name)).find(Boolean) ?? null;
+    if (!functionalArea) console.warn(`No ADO work item field named ${names.map((n) => `'${n}'`).join(" or ")}.`);
     return { available: [...FIELDS.filter((name) => known.has(name)), ...(functionalArea ? [functionalArea] : [])], functionalArea };
-  });
+  }, notBefore);
 }
 
 async function stateCategories(types: string[]): Promise<StateCategories> {
@@ -134,7 +128,7 @@ export function iterations(notBefore = 0): Promise<IterationsResponse> {
     const { projectUrl } = config();
     const [root, { functionalArea }] = await Promise.all([
       request<ClassificationNode>("GET", "/classificationnodes/iterations", { params: { $depth: "14" } }),
-      fields(),
+      fields(notBefore),
     ]);
     const found: Iteration[] = [];
     const visit = (node: ClassificationNode, parent: string) => {
@@ -157,6 +151,7 @@ export function iterations(notBefore = 0): Promise<IterationsResponse> {
       folders,
       sprintRoot: folders.find((path) => path.toLocaleLowerCase() === preferred) ?? folders[0] ?? "",
       functionalAreaField: functionalArea,
+      functionalAreaNames: functionalAreaNames(),
       defaultFunctionalAreas: (process.env.ADO_DEFAULT_FUNCTIONAL_AREAS ?? DEFAULT_FUNCTIONAL_AREAS)
         .split(",").map((area) => area.trim()).filter(Boolean),
       projectUrl,

@@ -3,12 +3,12 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { AdoError } from "./ado";
-import { SESSION_COOKIE, verifySession } from "./auth";
+import { isAuthorized } from "./auth";
 
 /** Re-checks the session (in addition to proxy.ts) and maps ADO errors to safe JSON responses. */
 export function protectedRoute(handler: (request: NextRequest) => Promise<unknown>) {
   return async (request: NextRequest) => {
-    if (!(await verifySession(request.cookies.get(SESSION_COOKIE)?.value))) {
+    if (!(await isAuthorized(request))) {
       return NextResponse.json({ error: "Sign in required." }, { status: 401 });
     }
     try {

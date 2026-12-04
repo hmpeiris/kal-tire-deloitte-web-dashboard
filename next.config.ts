@@ -5,6 +5,9 @@ const frameAncestors = (process.env.FRAME_ANCESTORS ?? "https://dev.azure.com ht
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  async redirects() {
+    return [{ source: "/login", destination: "/", permanent: false }];
+  },
   async headers() {
     return [{
       source: "/:path*",

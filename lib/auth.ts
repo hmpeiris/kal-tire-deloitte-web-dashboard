@@ -64,8 +64,11 @@ export function sessionCookieOptions(maxAge = SESSION_MAX_AGE) {
   };
 }
 
-/** Only allow same-site relative redirects after login. */
-export function safeNext(value: unknown): string {
-  const next = typeof value === "string" ? value : "";
-  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/";
+/**
+ * A request is signed in if it carries a valid session in the cookie or in an `Authorization: Bearer` header.
+ * The header is used inside sandboxed iframes (e.g. the ADO dashboard widget), where cookies may be blocked.
+ */
+export async function isAuthorized(request: { cookies: { get(name: string): { value: string } | undefined }; headers: Headers }) {
+  const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  return (await verifySession(request.cookies.get(SESSION_COOKIE)?.value)) || (await verifySession(bearer));
 }

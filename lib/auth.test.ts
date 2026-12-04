@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { checkPassword, createSession, safeNext, sessionCookieOptions, verifySession } from "./auth";
+import { checkPassword, createSession, isAuthorized, sessionCookieOptions, verifySession } from "./auth";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -29,10 +29,16 @@ describe("auth", () => {
     expect(await checkPassword("correct horse")).toBe(false);
   });
 
-  it("only allows relative redirects", () => {
-    expect(safeNext("/?tab=1")).toBe("/?tab=1");
-    expect(safeNext("//evil.com")).toBe("/");
-    expect(safeNext("https://evil.com")).toBe("/");
+  it("accepts the session from the cookie or a bearer header", async () => {
+    const token = await createSession();
+    const request = (cookie?: string, authorization?: string) => ({
+      cookies: { get: () => (cookie ? { value: cookie } : undefined) },
+      headers: new Headers(authorization ? { authorization } : {}),
+    });
+    expect(await isAuthorized(request(token))).toBe(true);
+    expect(await isAuthorized(request(undefined, `Bearer ${token}`))).toBe(true);
+    expect(await isAuthorized(request(undefined, `Bearer ${token}x`))).toBe(false);
+    expect(await isAuthorized(request())).toBe(false);
   });
 
   it("uses cross-site, partitioned cookies in production so the ADO iframe can stay signed in", () => {
